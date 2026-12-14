@@ -35,3 +35,11 @@ dependencies {
     implementation "androidx.appcompat:appcompat:1.7.0"
     implementation "androidx.webkit:webkit:1.12.1"
 }
+
+// appcompat narik kotlin-stdlib 1.8.22, webkit narik kotlin-stdlib-jdk7/jdk8
+// 1.6.21 lama yang class-nya sudah ada di stdlib 1.8.22, jadi duplicate class.
+// Buang yang lama, stdlib 1.8.22 sudah mencakup isinya.
+configurations.configureEach {
+    exclude group: "org.jetbrains.kotlin", module: "kotlin-stdlib-jdk7"
+    exclude group: "org.jetbrains.kotlin", module: "kotlin-stdlib-jdk8"
+}

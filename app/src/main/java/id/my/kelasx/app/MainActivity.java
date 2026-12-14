@@ -121,6 +121,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void setupWebView() {
         WebSettings settings = webView.getSettings();
+        webView.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null);
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);

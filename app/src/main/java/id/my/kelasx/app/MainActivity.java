@@ -136,7 +136,7 @@ public class MainActivity extends AppCompatActivity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(true);
-        settings.setUserAgentString(settings.getUserAgentString() + " KelasXApp/1.2 Android");
+        settings.setUserAgentString(settings.getUserAgentString() + " KelasXApp/1.3 Android");
 
         webView.addJavascriptInterface(new KelasXNativeBridge(), "KelasXNative");
 
@@ -245,6 +245,33 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void openExternal(Uri uri) {
+        // Link intent:// harus diurai dulu jadi Intent sungguhan.
+        // Membukanya mentah sebagai ACTION_VIEW intent:// selalu gagal
+        // "Tidak ada aplikasi untuk membuka link ini".
+        if ("intent".equals(uri.getScheme())) {
+            try {
+                Intent parsed = Intent.parseUri(uri.toString(),
+                        Intent.URI_INTENT_SCHEME);
+                if (parsed != null) {
+                    try {
+                        startActivity(parsed);
+                        return;
+                    } catch (ActivityNotFoundException e) {
+                        String fallback = parsed.getStringExtra(
+                                "browser_fallback_url");
+                        if (fallback != null && !fallback.isEmpty()) {
+                            openExternal(Uri.parse(fallback));
+                            return;
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                // Lanjut ke pesan di bawah.
+            }
+            Toast.makeText(this, "Tidak ada aplikasi untuk membuka link ini",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, uri));
         } catch (ActivityNotFoundException e) {

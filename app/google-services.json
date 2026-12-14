@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "191246665044",
+    "project_id": "kelasx-b5b39",
+    "storage_bucket": "kelasx-b5b39.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:191246665044:android:775e84be9c2e35d2eb34c1",
+        "android_client_info": {
+          "package_name": "id.my.kelasx.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBYT4DoXZSI1evMkxf01NjYe7kJxPH6u6E"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

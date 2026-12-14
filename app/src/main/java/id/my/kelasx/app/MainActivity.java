@@ -1,13 +1,17 @@
 package id.my.kelasx.app;
 
+import android.Manifest;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.view.View;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.DownloadListener;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
@@ -26,17 +30,26 @@ import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
+
+import com.google.firebase.messaging.FirebaseMessaging;
+
+import org.json.JSONException;
+import org.json.JSONObject;
 
 public class MainActivity extends AppCompatActivity {
 
     private static final String HOME_URL = "https://kelasx.my.id/";
     private static final String HOME_HOST = "kelasx.my.id";
     private static final int FILE_CHOOSER_REQUEST = 1001;
+    private static final int NOTIFICATION_REQUEST = 1002;
 
     private WebView webView;
     private ProgressBar progressBar;
     private LinearLayout errorLayout;
     private ValueCallback<Uri[]> filePathCallback;
+    private volatile boolean tokenFetchInFlight;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -64,11 +77,14 @@ public class MainActivity extends AppCompatActivity {
 
         setupWebView();
         setupBackNavigation();
+        // Channel dibuat sejak awal supaya notifikasi background dari FCM
+        // yang memakai default channel id tetap bisa tampil.
+        KelasXMessagingService.ensureChannel(this);
 
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState);
         } else {
-            webView.loadUrl(HOME_URL);
+            webView.loadUrl(resolveIntentUrl(getIntent()));
         }
     }
 
@@ -116,6 +132,9 @@ public class MainActivity extends AppCompatActivity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(true);
+        settings.setUserAgentString(settings.getUserAgentString() + " KelasXApp/1.1 Android");
+
+        webView.addJavascriptInterface(new KelasXNativeBridge(), "KelasXNative");
 
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
@@ -241,6 +260,144 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
         });
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (webView != null) {
+            webView.loadUrl(resolveIntentUrl(intent));
+        }
+    }
+
+    // URL dari notifikasi hanya boleh host kelasx.my.id atau path relatif.
+    // Selain itu selalu pulang ke home, supaya notifikasi tidak bisa
+    // mengarahkan WebView ke situs luar.
+    private String resolveIntentUrl(Intent intent) {
+        if (intent == null) {
+            return HOME_URL;
+        }
+        String raw = intent.getStringExtra(KelasXMessagingService.EXTRA_URL);
+        if (raw == null || raw.trim().isEmpty()) {
+            return HOME_URL;
+        }
+        String url = raw.trim();
+        if (url.startsWith("//")) {
+            url = "https:" + url;
+        }
+        boolean hasScheme = url.matches("(?i)^[a-z][a-z0-9+.-]*:.*");
+        if (!hasScheme) {
+            // Path relatif, mis. "/pengumuman" atau "pengumuman".
+            if (url.startsWith("/")) {
+                return "https://" + HOME_HOST + url;
+            }
+            return HOME_URL + url;
+        }
+        Uri uri = Uri.parse(url);
+        String scheme = uri.getScheme();
+        if (scheme != null
+                && (scheme.equalsIgnoreCase("https") || scheme.equalsIgnoreCase("http"))
+                && HOME_HOST.equals(uri.getHost())) {
+            return uri.buildUpon().scheme("https").build().toString();
+        }
+        return HOME_URL;
+    }
+
+    private boolean isNotificationGranted() {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                || ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void fetchTokenAndCallback() {
+        try {
+            FirebaseMessaging.getInstance().getToken().addOnCompleteListener(task -> {
+                String token = "";
+                if (task.isSuccessful() && task.getResult() != null) {
+                    token = task.getResult();
+                    KelasXMessagingService.saveToken(this, token);
+                }
+                sendFcmResultToJs(token);
+            });
+        } catch (Exception e) {
+            sendFcmResultToJs("");
+        }
+    }
+
+    private void fetchTokenInBackground() {
+        if (tokenFetchInFlight) {
+            return;
+        }
+        tokenFetchInFlight = true;
+        try {
+            FirebaseMessaging.getInstance().getToken().addOnCompleteListener(task -> {
+                tokenFetchInFlight = false;
+                if (task.isSuccessful() && task.getResult() != null) {
+                    KelasXMessagingService.saveToken(this, task.getResult());
+                }
+            });
+        } catch (Exception e) {
+            tokenFetchInFlight = false;
+        }
+    }
+
+    private void sendFcmResultToJs(String token) {
+        String safeToken = token == null ? "" : token;
+        boolean granted = isNotificationGranted();
+        runOnUiThread(() -> {
+            if (webView != null) {
+                webView.evaluateJavascript(
+                        "window.__kelasxFcmHasil && window.__kelasxFcmHasil("
+                                + JSONObject.quote(safeToken) + ", " + granted + ");",
+                        null);
+            }
+        });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == NOTIFICATION_REQUEST) {
+            // Apa pun hasilnya, token tetap diambil dan hasil dikirim ke JS.
+            fetchTokenAndCallback();
+        }
+    }
+
+    // Bridge untuk web KelasX, tersedia sebagai window.KelasXNative.
+    private class KelasXNativeBridge {
+
+        @JavascriptInterface
+        public void requestNotification() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                        && !isNotificationGranted()) {
+                    ActivityCompat.requestPermissions(
+                            MainActivity.this,
+                            new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                            NOTIFICATION_REQUEST);
+                } else {
+                    fetchTokenAndCallback();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String getNotificationState() {
+            String token = KelasXMessagingService.getSavedToken(MainActivity.this);
+            if (token.isEmpty()) {
+                fetchTokenInBackground();
+            }
+            try {
+                JSONObject state = new JSONObject();
+                state.put("granted", isNotificationGranted());
+                state.put("token", token);
+                return state.toString();
+            } catch (JSONException e) {
+                return "{\"granted\":" + isNotificationGranted() + ",\"token\":\"\"}";
+            }
+        }
     }
 
     @Override

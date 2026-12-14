@@ -9,6 +9,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintManager;
 import android.view.View;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
@@ -133,7 +136,7 @@ public class MainActivity extends AppCompatActivity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(true);
-        settings.setUserAgentString(settings.getUserAgentString() + " KelasXApp/1.1 Android");
+        settings.setUserAgentString(settings.getUserAgentString() + " KelasXApp/1.2 Android");
 
         webView.addJavascriptInterface(new KelasXNativeBridge(), "KelasXNative");
 
@@ -381,6 +384,40 @@ public class MainActivity extends AppCompatActivity {
                 } else {
                     fetchTokenAndCallback();
                 }
+            });
+        }
+
+
+        // Cetak halaman (jadwal/piket): window.print() tidak berfungsi di
+        // WebView, jadi pakai PrintManager Android. Pengguna bisa simpan
+        // PDF atau cetak ke printer dari dialog bawaan Android. CSS
+        // @media print di website yang menentukan tampilan cetaknya.
+        @JavascriptInterface
+        public void printPage(String jobName, boolean landscape) {
+            runOnUiThread(() -> {
+                if (webView == null) {
+                    return;
+                }
+                String name = jobName == null || jobName.trim().isEmpty()
+                        ? "KelasX" : jobName.trim();
+                PrintManager manager =
+                        (PrintManager) getSystemService(PRINT_SERVICE);
+                if (manager == null) {
+                    Toast.makeText(MainActivity.this,
+                            "Layanan cetak tidak tersedia di HP ini",
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                PrintDocumentAdapter adapter =
+                        webView.createPrintDocumentAdapter(name);
+                PrintAttributes.MediaSize size = landscape
+                        ? PrintAttributes.MediaSize.ISO_A4.asLandscape()
+                        : PrintAttributes.MediaSize.ISO_A4;
+                PrintAttributes attributes = new PrintAttributes.Builder()
+                        .setMediaSize(size)
+                        .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                        .build();
+                manager.print(name, adapter, attributes);
             });
         }
 
